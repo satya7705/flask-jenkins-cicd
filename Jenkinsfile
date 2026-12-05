@@ -18,21 +18,27 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
+               stage('Deploy') {
             steps {
                 withCredentials([sshUserPrivateKey(credentialsId: 'app-server-ssh',
                                                    keyFileVariable: 'SSH_KEY',
                                                    usernameVariable: 'SSH_USER')]) {
                     sh '''
-                        scp -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new \
-                            app.py requirements.txt "$SSH_USER@$APP_SERVER:/opt/flask-app/"
+                        RELEASE=/opt/flask-app/releases/$BUILD_NUMBER
+                        SSH_OPTS="-i $SSH_KEY -o StrictHostKeyChecking=accept-new"
 
-                        ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new "$SSH_USER@$APP_SERVER" '
-                            cd /opt/flask-app &&
+                        ssh $SSH_OPTS $SSH_USER@$APP_SERVER "mkdir -p $RELEASE"
+
+                        scp $SSH_OPTS app.py requirements.txt $SSH_USER@$APP_SERVER:$RELEASE/
+
+                        ssh $SSH_OPTS $SSH_USER@$APP_SERVER "
+                            cd $RELEASE &&
                             python3 -m venv venv &&
                             venv/bin/pip install -q -r requirements.txt gunicorn &&
-                            sudo systemctl restart flask-app
-                        '
+                            ln -sfn $RELEASE /opt/flask-app/current &&
+                            sudo systemctl restart flask-app &&
+                            cd /opt/flask-app/releases && ls -1t | tail -n +6 | xargs -r rm -rf
+                        "
                     '''
                 }
             }
